@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Email Thread Summarizer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .header {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .status-counts {
+            display: flex;
+            gap: 20px;
+            margin: 15px 0;
+        }
+        .count {
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+        }
+        .count.pending { background-color: #fff3e0; color: #ff9800; }
+        .count.approved { background-color: #e8f5e9; color: #4caf50; }
+        .count.declined { background-color: #ffebee; color: #f44336; }
+        .filter-section {
+            margin: 15px 0;
+        }
+        .filter-btn {
+            text-decoration: none;
+            padding: 8px 16px;
+            margin-right: 10px;
+            border-radius: 4px;
+            color: #666;
+            background-color: #e0e0e0;
+        }
+        .filter-btn.active {
+            background-color: #2196F3;
+            color: white;
+        }
+        .export-btn {
+            text-decoration: none;
+            padding: 4px 8px;
+            margin-right: 8px;
+            border-radius: 4px;
+            background-color: #4CAF50;
+            color: white;
+            font-size: 0.9em;
+        }
+        .export-btn:hover {
+            background-color: #388E3C;
+        }
+        .upload-form {
+            margin-top: 15px;
+            padding: 15px;
+            border: 2px dashed #ddd;
+            border-radius: 8px;
+        }
+        .upload-btn {
+            background-color: #2196F3;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+        .message {
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 4px;
+            background-color: #e3f2fd;
+            color: #1976d2;
+            border-left: 4px solid #2196F3;
+        }
+        .summary-card {
+            background-color: white;
+            border: 1px solid #ddd;
+            margin: 10px 0;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .summary-section {
+            margin: 15px 0;
+            padding: 10px;
+            background-color: #fafafa;
+            border-radius: 4px;
+        }
+        .button-group {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+        .approve-btn {
+            background-color: #4CAF50;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        .approve-btn:hover {
+            background-color: #388E3C;
+        }
+        .decline-btn {
+            background-color: #f44336;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        .decline-btn:hover {
+            background-color: #d32f2f;
+        }
+        .order-info {
+            background-color: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        .order-detail {
+            margin: 5px 0;
+        }
+        .order-detail .label {
+            font-weight: bold;
+            color: #1976d2;
+            margin-right: 8px;
+        }
+        .order-detail .value {
+            color: #424242;
+        }
+        .no-details {
+            color: #757575;
+            font-style: italic;
+            padding: 5px 0;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.9em;
+            font-weight: bold;
+        }
+        .status-pending {
+            background-color: #fff3e0;
+            color: #ff9800;
+        }
+        .status-approved {
+            background-color: #e8f5e9;
+            color: #4caf50;
+        }
+        .status-declined {
+            background-color: #ffebee;
+            color: #f44336;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Email Thread Summaries</h1>
+        
+        <div class="status-counts">
+            <span class="count pending">Pending: {{ pending_count|default(0) }}</span>
+            <span class="count approved">Approved: {{ approved_count|default(0) }}</span>
+            <span class="count declined">Declined: {{ declined_count|default(0) }}</span>
+        </div>
+
+        <div class="filter-section">
+            <a href="/" class="filter-btn {% if not show_pending_only %}active{% endif %}">All Orders</a>
+            <a href="/?show_pending_only=true" class="filter-btn {% if show_pending_only %}active{% endif %}">Pending Review</a>
+            
+            <div class="export-section" style="display: inline-block; margin-left: 20px;">
+                <span style="margin-right: 10px;">Export Approved:</span>
+                <a href="/api/export?format=json" class="export-btn" download>JSON</a>
+                <a href="/api/export?format=csv" class="export-btn" download>CSV</a>
+                <a href="/api/export?format=text" class="export-btn" download>Text</a>
+            </div>
+        </div>
+
+        <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data" class="upload-form">
+            <input type="file" name="file" accept=".txt,.json" required>
+            <input type="submit" value="Upload and Process" class="upload-btn">
+        </form>
+    </div>
+
+    <div id="uploadStatus" class="message" style="display: none;">
+        <div class="spinner" style="display: inline-block; margin-right: 10px;"></div>
+        Processing file...
+    </div>
+
+    {% if message %}
+    <div class="message">{{ message }}</div>
+    {% endif %}
+
+    <style>
+        .spinner {
+            width: 20px;
+            height: 20px;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            vertical-align: middle;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+
+    <script>
+        document.getElementById('uploadForm').onsubmit = function(e) {
+            e.preventDefault();
+            
+            // Show processing status
+            document.getElementById('uploadStatus').style.display = 'block';
+            
+            // Create FormData and submit
+            const formData = new FormData(this);
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.text())
+            .then(html => {
+                // Replace the entire page content with the new HTML
+                document.documentElement.innerHTML = html;
+                // Re-attach event handlers
+                attachEventHandlers();
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                document.getElementById('uploadStatus').innerHTML = 'Error processing file: ' + error;
+            })
+            .finally(() => {
+                document.getElementById('uploadStatus').style.display = 'none';
+            });
+        };
+
+        function attachEventHandlers() {
+            // Re-attach the form submit handler
+            const form = document.getElementById('uploadForm');
+            if (form) {
+                form.onsubmit = document.getElementById('uploadForm').onsubmit;
+            }
+            // Re-attach approve/decline handlers if they exist
+            const approveButtons = document.querySelectorAll('.approve-btn');
+            const declineButtons = document.querySelectorAll('.decline-btn');
+            
+            approveButtons.forEach(btn => {
+                if (typeof approveSummary === 'function') {
+                    btn.onclick = () => approveSummary(btn.closest('.summary-card').dataset.summaryId);
+                }
+            });
+            
+            declineButtons.forEach(btn => {
+                if (typeof declineSummary === 'function') {
+                    btn.onclick = () => declineSummary(btn.closest('.summary-card').dataset.summaryId);
+                }
+            });
+        }
+
+        // Attach handlers on initial load
+        document.addEventListener('DOMContentLoaded', attachEventHandlers);
+    </script>
+
+    <div id="summaries">
+        {% for summary in summaries %}
+        <div class="summary-card" data-summary-id="{{ summary.summary_id }}">
+            <div class="order-info">
+                {% if summary.structured.order_id %}
+                <div class="order-detail">
+                    <span class="label">Order ID:</span>
+                    <span class="value">{{ summary.structured.order_id }}</span>
+                </div>
+            {% endif %}
+            {% if summary.structured.product %}
+                <div class="order-detail">
+                    <span class="label">Product:</span>
+                    <span class="value">{{ summary.structured.product }}</span>
+                </div>
+            {% endif %}
+            {% if not summary.structured.order_id and not summary.structured.product %}
+                <div class="no-details">No order or product details found</div>
+            {% endif %}
+            </div>
+            
+            <div class="summary-section">
+                <h3>Executive Summary</h3>
+                <p>{{ summary.structured.executive_summary }}</p>
+            </div>
+
+            {% if summary.structured.decisions %}
+            <div class="summary-section">
+                <h3>Decisions</h3>
+                <ul>
+                    {% for decision in summary.structured.decisions %}
+                    <li>{{ decision }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            {% if summary.structured.action_items %}
+            <div class="summary-section">
+                <h3>Action Items</h3>
+                <ul>
+                    {% for item in summary.structured.action_items %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <div class="status-section">
+                Status: 
+                <span class="status-{% if summary.approved %}approved{% elif summary.declined %}declined{% else %}pending{% endif %}">
+                    {% if summary.approved %}Approved
+                    {% elif summary.declined %}Declined
+                    {% else %}Pending Review{% endif %}
+                </span>
+            </div>
+
+            {% if not summary.approved and not summary.declined %}
+            <div class="button-group">
+                <button class="approve-btn" onclick="approveSummary('{{ summary.summary_id }}')">Approve</button>
+                <button class="decline-btn" onclick="declineSummary('{{ summary.summary_id }}')">Decline</button>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    <script>
+        async function approveSummary(summaryId) {
+            const card = document.querySelector(`[data-summary-id="${summaryId}"]`);
+            if (!card) return;
+            
+            const buttonGroup = card.querySelector('.button-group');
+            const statusSection = card.querySelector('.status-section');
+            
+            buttonGroup.style.opacity = '0.5';
+            buttonGroup.style.pointerEvents = 'none';
+            
+            try {
+                const response = await fetch(`/api/summaries/${summaryId}/approve`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        summary_id: summaryId,
+                        approved: true,
+                        editor_notes: 'Approved by user'
+                    })
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    buttonGroup.style.display = 'none';
+                    statusSection.innerHTML = '<span class="status-badge status-approved">Approved</span>';
+                    
+                    // Update counts using the server's count values
+                    const counts = result.counts;
+                    document.querySelector('.count.pending').textContent = `Pending: ${counts.pending_count}`;
+                    document.querySelector('.count.approved').textContent = `Approved: ${counts.approved_count}`;
+                    document.querySelector('.count.declined').textContent = `Declined: ${counts.declined_count}`;
+                    
+                    // If we're in pending view, remove the card
+                    const pendingOnly = new URLSearchParams(window.location.search).get('show_pending_only');
+                    if (pendingOnly === 'true') {
+                        card.style.display = 'none';
+                    }
+                } else {
+                    throw new Error('Failed to update status');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error updating summary status');
+                buttonGroup.style.opacity = '1';
+                buttonGroup.style.pointerEvents = 'auto';
+            }
+        }
+
+        async function declineSummary(summaryId) {
+            const card = document.querySelector(`[data-summary-id="${summaryId}"]`);
+            if (!card) return;
+            
+            const buttonGroup = card.querySelector('.button-group');
+            const statusSection = card.querySelector('.status-section');
+            
+            buttonGroup.style.opacity = '0.5';
+            buttonGroup.style.pointerEvents = 'none';
+            
+            try {
+                const response = await fetch(`/api/summaries/${summaryId}/approve`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        summary_id: summaryId,
+                        approved: false,
+                        editor_notes: 'Declined by user'
+                    })
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    buttonGroup.style.display = 'none';
+                    statusSection.innerHTML = '<span class="status-badge status-declined">Declined</span>';
+                    
+                    // Update counts using the server's count values
+                    const counts = result.counts;
+                    document.querySelector('.count.pending').textContent = `Pending: ${counts.pending_count}`;
+                    document.querySelector('.count.approved').textContent = `Approved: ${counts.approved_count}`;
+                    document.querySelector('.count.declined').textContent = `Declined: ${counts.declined_count}`;
+                    
+                    // If we're in pending view, remove the card
+                    const pendingOnly = new URLSearchParams(window.location.search).get('show_pending_only');
+                    if (pendingOnly === 'true') {
+                        card.style.display = 'none';
+                    }
+                } else {
+                    throw new Error('Failed to update status');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error updating summary status');
+                buttonGroup.style.opacity = '1';
+                buttonGroup.style.pointerEvents = 'auto';
+            }
+        }
+
+        function updateStatusCounts(approvedDelta, declinedDelta, pendingDelta) {
+            const approved = document.querySelector('.count.approved');
+            const declined = document.querySelector('.count.declined');
+            const pending = document.querySelector('.count.pending');
+            
+            if (approved) {
+                const currentApproved = parseInt(approved.textContent.match(/\d+/) ? approved.textContent.match(/\d+/)[0] : '0');
+                const count = currentApproved + approvedDelta;
+                approved.textContent = `Approved: ${count}`;
+            }
+            if (declined) {
+                const currentDeclined = parseInt(declined.textContent.match(/\d+/) ? declined.textContent.match(/\d+/)[0] : '0');
+                const count = currentDeclined + declinedDelta;
+                declined.textContent = `Declined: ${count}`;
+            }
+            if (pending) {
+                const currentPending = parseInt(pending.textContent.match(/\d+/) ? pending.textContent.match(/\d+/)[0] : '0');
+                const count = currentPending + pendingDelta;
+                pending.textContent = `Pending: ${count}`;
+            }
+        }
+
+        // Add transition effect to status badges
+        document.addEventListener('DOMContentLoaded', () => {
+            const badges = document.querySelectorAll('.status-badge');
+            badges.forEach(badge => {
+                badge.style.transition = 'all 0.3s ease-in-out';
+            });
+        });
+    </script>
+</body>
+</html>
